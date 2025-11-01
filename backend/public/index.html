@@ -1,0 +1,648 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Pakari – Unified Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    :root {
+      /* Shades tuned to your screenshot */
+      --primary: #67C67D;        /* mint button */
+      --primary-700: #4FB367;    /* hover mint */
+      --bg: #eef5fb;             /* base canvas */
+      --panel: rgba(255,255,255,0.86);  /* glass card */
+      --panel-border: rgba(255,255,255,0.75);
+      --border: #e6edf4;
+      --muted: #6f7f8d;
+      --text: #0e2536;
+      --ring: rgba(103,198,125,.28);
+      --shadow-sm: 0 6px 18px rgba(16, 39, 60, .06);
+      --shadow: 0 16px 42px rgba(16,39,60,.10);
+      --mint: rgba(148, 226, 183, .55);
+      --sky:  rgba(168, 211, 247, .55);
+      --cream: rgba(252, 239, 219, .90);
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, 'Helvetica Neue', Arial, sans-serif;
+      max-width: 1180px; margin: 28px auto; padding: 0 16px; color: var(--text);
+      background:
+        radial-gradient(1000px 600px at 15% 0%, var(--mint), transparent 60%),
+        radial-gradient(1100px 650px at 82% 8%, var(--sky), transparent 60%),
+        radial-gradient(1200px 780px at 100% 110%, var(--cream), transparent 60%),
+        var(--bg);
+    }
+
+    /* Header with a mint droplet/leaf */
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      justify-content: center; margin: 0 0 14px;
+    }
+    .logo-leaf {
+      width: 24px; height: 24px;
+      filter: drop-shadow(0 4px 10px rgba(103,198,125,.35));
+      transform-origin: 50% 100%;
+      animation: sway 3.2s ease-in-out infinite alternate;
+    }
+    @keyframes sway {
+      0% { transform: rotate(-6deg) translateY(0); }
+      100% { transform: rotate(6deg) translateY(-1px); }
+    }
+    @media (prefers-reduced-motion: reduce) { .logo-leaf { animation: none; } }
+    h2 { margin: 0; letter-spacing: .2px; text-align: center; }
+
+    /* Tabs (glass, with mint active) */
+    .tabs {
+      display: flex; gap: 8px; margin: 16px auto 20px; padding: 6px 8px;
+      background: var(--panel); border: 1px solid var(--panel-border);
+      backdrop-filter: blur(10px) saturate(120%); -webkit-backdrop-filter: blur(10px) saturate(120%);
+      border-radius: 14px; box-shadow: var(--shadow-sm); width: fit-content;
+    }
+    .tab {
+      padding: 10px 14px; border-radius: 12px; cursor: pointer; user-select: none; border: 0; background: transparent;
+      color: var(--muted);
+      transition: color .25s ease, background .25s ease, transform .16s ease, box-shadow .25s ease;
+    }
+    .tab:hover { color: var(--text); background: rgba(255,255,255,.75); box-shadow: 0 6px 16px rgba(103,198,125,.10); }
+    .tab.active {
+      background: var(--primary); color: #fff; box-shadow: 0 8px 18px rgba(103,198,125,.25); transform: translateY(-1px);
+    }
+
+    /* Panels (glassy + soft fade-in) */
+    .panel {
+      display: none; background: var(--panel); border: 1px solid var(--panel-border);
+      border-radius: 16px; padding: 16px; box-shadow: var(--shadow);
+      backdrop-filter: blur(12px) saturate(120%); -webkit-backdrop-filter: blur(12px) saturate(120%);
+      opacity: 0; transform: translateY(6px); transition: opacity .35s ease, transform .35s ease;
+    }
+    .panel.active { display: block; opacity: 1; transform: translateY(0); }
+
+    label { font-size: 14px; color: var(--muted); display: block; margin-top: 8px; margin-bottom: 6px; }
+
+    /* Inputs */
+    input, select, textarea, button {
+      width: 100%; padding: 12px 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(255,255,255,.95);
+      transition: border-color .2s, box-shadow .2s, background .2s, transform .02s;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    input::placeholder, textarea::placeholder { color: #9aa8b6; }
+    input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px var(--ring);
+    }
+
+    /* Buttons – mint filled like your screenshot */
+    button {
+      background: linear-gradient(180deg, #6dcc83 0%, #59b96e 100%);
+      color: #fff; font-weight: 600; letter-spacing: .2px; border: 0;
+      box-shadow: 0 10px 26px rgba(103,198,125,.24);
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.03); transform: translateY(-1px); box-shadow: 0 14px 30px rgba(103,198,125,.30); }
+    button:active { transform: translateY(0); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+
+    /* Secondary buttons (glass) */
+    #f_clear, #a_refresh {
+      background: rgba(255,255,255,.95); color: var(--text); border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    #f_clear:hover, #a_refresh:hover { background: #ffffff; }
+
+    .muted { color: var(--muted); font-size: 14px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    /* Map (glassy) */
+    #map {
+      height: 440px; width: 100%; border-radius: 16px; border: 1px solid var(--panel-border); margin-top: 12px; box-shadow: var(--shadow);
+      background: rgba(255,255,255,.75);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    .legend {
+      font-size: 12px; background: rgba(255,255,255,.9); padding: 8px 10px; border: 1px solid var(--panel-border);
+      border-radius: 12px; box-shadow: var(--shadow-sm);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    .legend div { margin: 6px 0; display: flex; align-items: center; gap: 8px; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+
+    /* Thumbnails */
+    .thumb { width: 64px; height: 64px; object-fit: cover; border: 1px solid var(--border); border-radius: 12px; margin-right: 6px; box-shadow: var(--shadow-sm); background: #fff; }
+    .thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Filters + chips */
+    .filters { display: grid; grid-template-columns: 1.1fr 1.2fr .9fr .9fr 1.5fr .9fr; gap: 12px; margin: 12px 0; align-items: end; }
+    .status-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      display: flex; align-items: center; gap: 8px; border: 1px dashed var(--border); padding: 8px 10px; border-radius: 999px;
+      background: rgba(255,255,255,.9); box-shadow: var(--shadow-sm); font-size: 14px; transition: transform .2s ease, box-shadow .2s ease;
+    }
+    .chip:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(21,94,117,.08); }
+
+    .headerline { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+    #a_count { font-weight: 600; color: var(--muted); }
+
+    /* Soft alerts */
+    .ok, .err {
+      display: inline-block; padding: 8px 12px; border-radius: 10px; border: 1px solid transparent; margin-top: 8px;
+      backdrop-filter: blur(6px);
+    }
+    .ok { color: #116a5b; background: rgba(193, 245, 225, .5); border-color: rgba(103,198,125,.3); }
+    .err { color: #b42318; background: rgba(255, 235, 230, .7); border-color: #f6b2a6; }
+
+    /* Table (glass, gentle zebra) */
+    table {
+      border-collapse: separate; border-spacing: 0; width: 100%; background: rgba(255,255,255,.96);
+      border: 1px solid var(--panel-border); border-radius: 14px; overflow: hidden; margin-top: 12px; box-shadow: var(--shadow);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    th, td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--border); }
+    th { background: rgba(255,255,255,.92); text-align: left; font-weight: 600; position: sticky; top: 0; z-index: 1; }
+    tbody tr:nth-child(even) { background: rgba(255,255,255,.75); }
+    tbody tr:hover { background: rgba(103,198,125,.06); }
+
+    /* Action buttons in table */
+    td button { padding: 8px 10px; border-radius: 10px; font-size: 13px; margin-right: 6px; color: #fff; }
+    td button[data-s="Assigned"] { background: #f5b44e; }
+    td button[data-s="InProgress"] { background: #f08b3e; }
+    td button[data-s="Resolved"] { background: #2eaf6e; }
+
+    /* Popup buttons on map */
+    .leaflet-popup-content button { display: inline-block; width: auto; margin-right: 6px; }
+    .leaflet-popup-content [id^="pp-assign-"] { background: #f5b44e; color: #fff; }
+    .leaflet-popup-content [id^="pp-prog-"] { background: #f08b3e; color: #fff; }
+    .leaflet-popup-content [id^="pp-res-"] { background: #2eaf6e; color: #fff; }
+
+    /* Responsive */
+    @media (max-width: 880px) { .row { grid-template-columns: 1fr; } .filters { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <svg class="logo-leaf" viewBox="0 0 24 24" aria-hidden="true">
+      <defs>
+        <linearGradient id="leafG" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#67C67D"/>
+          <stop offset="100%" stop-color="#9fe1ae"/>
+        </linearGradient>
+      </defs>
+      <!-- Simple droplet/leaf -->
+      <path fill="url(#leafG)" d="M12 2c3.5 3.8 6 7 6 10.1A6 6 0 1 1 6 12.1C6 9 8.5 5.8 12 2z"/>
+      <path d="M6.5 16.5c2.6-2.7 5.5-4.7 8.8-5.9" stroke="#4FB367" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+    </svg>
+    <h2>Pakari – Unified Dashboard</h2>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="citizen">Citizen</div>
+    <div class="tab" data-tab="admin">Admin</div>
+  </div>
+
+  <!-- Citizen Panel -->
+  <div id="citizen" class="panel active">
+    <h3>Report a Problem</h3>
+    <div class="row">
+      <div>
+        <label>Phone</label>
+        <input id="c_phone" placeholder="e.g., 9999999999" />
+      </div>
+      <div>
+        <label>OTP</label>
+        <input id="c_otp" placeholder="6-digit OTP" />
+      </div>
+    </div>
+    <div class="row">
+      <button id="c_getOtp">Get OTP</button>
+      <button id="c_login">Verify & Login</button>
+    </div>
+    <p id="c_authMsg" class="muted">Enter phone → Get OTP → enter code → Verify & Login</p>
+
+    <label>Category</label>
+    <select id="c_category">
+      <option>Water</option><option>Road</option><option>Health</option><option>Electricity</option>
+    </select>
+
+    <label>Description</label>
+    <textarea id="c_desc" placeholder="Describe the issue"></textarea>
+
+    <label>Photo (optional)</label>
+    <input id="c_photo" type="file" accept="image/*" capture="environment" />
+    <div id="c_previewWrap" class="thumbs"></div>
+
+    <button id="c_submit">Submit Issue</button>
+    <p id="c_msg" class="muted"></p>
+  </div>
+
+  <!-- Admin Panel -->
+  <div id="admin" class="panel">
+    <div class="headerline">
+      <h3>Admin – Map & Table</h3>
+      <div id="a_count" class="muted"></div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Admin Phone (use 8888888888 for admin role)</label>
+        <input id="a_phone" value="8888888888" />
+      </div>
+      <div>
+        <label>OTP</label>
+        <input id="a_otp" placeholder="6-digit OTP" />
+      </div>
+    </div>
+    <div class="row">
+      <button id="a_getOtp">Get OTP</button>
+      <button id="a_login">Verify & Login</button>
+    </div>
+    <p id="a_msg" class="muted">Login to load issues</p>
+
+    <!-- Filters -->
+    <div class="filters">
+      <div>
+        <label>Category</label>
+        <select id="f_category">
+          <option>All</option>
+          <option>Water</option>
+          <option>Road</option>
+          <option>Health</option>
+          <option>Electricity</option>
+        </select>
+      </div>
+      <div>
+        <label>Search</label>
+        <input id="f_q" placeholder="text in category/description" />
+      </div>
+      <div>
+        <label>From</label>
+        <input id="f_from" type="date" />
+      </div>
+      <div>
+        <label>To</label>
+        <input id="f_to" type="date" />
+      </div>
+      <div>
+        <label>Status</label>
+        <div class="status-chips">
+          <label class="chip"><input type="checkbox" class="f_status" value="Created" checked><span class="dot" style="background:#1e90ff"></span>Created</label>
+          <label class="chip"><input type="checkbox" class="f_status" value="Assigned" checked><span class="dot" style="background:#f5b44e"></span>Assigned</label>
+          <label class="chip"><input type="checkbox" class="f_status" value="InProgress" checked><span class="dot" style="background:#f08b3e"></span>In&nbsp;Progress</label>
+          <label class="chip"><input type="checkbox" class="f_status" value="Resolved" checked><span class="dot" style="background:#2eaf6e"></span>Resolved</label>
+        </div>
+      </div>
+      <div>
+        <button id="f_apply">Apply Filters</button>
+        <button id="f_clear">Clear</button>
+        <button id="a_refresh">Refresh</button>
+      </div>
+    </div>
+
+    <div id="map"></div>
+
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Category</th><th>Status</th><th>Created</th><th>Lat</th><th>Lng</th><th>Photos</th><th>Actions</th></tr>
+      </thead>
+      <tbody id="a_tbody"></tbody>
+    </table>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    // ----- tab switch -----
+    const tabs = document.querySelectorAll(".tab");
+    const panels = document.querySelectorAll(".panel");
+    tabs.forEach(t => t.onclick = () => {
+      tabs.forEach(x => x.classList.remove("active"));
+      panels.forEach(p => p.classList.remove("active"));
+      t.classList.add("active");
+      document.getElementById(t.dataset.tab).classList.add("active");
+      if (t.dataset.tab === "admin") setTimeout(()=> map && map.invalidateSize(), 60);
+    });
+
+    // ----- helpers -----
+    const $ = (id)=>document.getElementById(id);
+    const API = ""; // same-origin
+    const set = (id,t,cls)=>{ const e=$(id); e.textContent=t; e.className=cls||"muted"; };
+    const fmtDate = (d)=> new Date(d).toLocaleString();
+
+    // =========================
+    // CITIZEN
+    // =========================
+    let c_token = null;
+    let c_uploads = []; // {filename,mime,size,url}
+
+    $("c_getOtp").onclick = async () => {
+      try {
+        const phone = $("c_phone").value.trim();
+        if (!phone) return set("c_authMsg","Enter phone first","err");
+        const r = await fetch(API + "/auth/otp/start", {
+          method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ phone })
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Failed to send OTP");
+        if (data.devCode) set("c_authMsg", `DEV OTP: ${data.devCode}`, "ok");
+        else set("c_authMsg","OTP sent. Check your SMS.","ok");
+      } catch (e) { set("c_authMsg","OTP error: " + e.message,"err"); }
+    };
+
+    $("c_login").onclick = async () => {
+      try {
+        const phone = $("c_phone").value.trim();
+        const code  = $("c_otp").value.trim();
+        if (!phone || !code) return set("c_authMsg","Enter phone and OTP","err");
+        const r = await fetch(API + "/auth/otp/verify", {
+          method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ phone, code })
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Login failed");
+        c_token = data.token;
+        set("c_authMsg",`Logged in as ${data.role}`,"ok");
+      } catch (e) { set("c_authMsg","Login error: " + e.message,"err"); }
+    };
+
+    // Upload on file select
+    $("c_photo").addEventListener("change", async (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      if (!c_token) { set("c_msg","Login first to upload.","err"); ev.target.value=""; return; }
+
+      const fd = new FormData();
+      fd.append("photo", f);
+      set("c_msg","Uploading photo…");
+
+      try {
+        const r = await fetch(API + "/upload", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + c_token },
+          body: fd
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Upload failed");
+        c_uploads.push({ filename: data.filename, mime: data.mime, size: data.size, url: data.url });
+        set("c_msg","Photo uploaded.","ok");
+        renderCitizenThumbs();
+      } catch (e) {
+        set("c_msg","Upload error: " + e.message, "err");
+        ev.target.value = "";
+      }
+    });
+
+    function renderCitizenThumbs() {
+      const wrap = $("c_previewWrap");
+      wrap.innerHTML = "";
+      c_uploads.forEach(a => {
+        const img = document.createElement("img");
+        img.className = "thumb";
+        img.src = a.url;
+        img.alt = "photo";
+        img.title = a.filename;
+        wrap.appendChild(img);
+      });
+    }
+
+    $("c_submit").onclick = async () => {
+      set("c_msg","Submitting…");
+      if (!c_token) return set("c_msg","Please login first.","err");
+      if (!navigator.geolocation) return set("c_msg","Enable location.","err");
+
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        try {
+          const payload = {
+            category: $("c_category").value,
+            description: $("c_desc").value || "",
+            coords: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+            attachments: c_uploads.map(a => ({ filename: a.filename, mime: a.mime, size: a.size }))
+          };
+          const r = await fetch(API + "/issues", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + c_token },
+            body: JSON.stringify(payload)
+          });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || "Submit failed");
+          set("c_msg", "Submitted! Tx: " + (data.onchainTx || "none"), "ok");
+          c_uploads = [];
+          renderCitizenThumbs();
+          $("c_desc").value = "";
+          $("c_photo").value = "";
+        } catch (e) { set("c_msg", "Submit error: " + e.message, "err"); }
+      }, () => set("c_msg","Location blocked. Allow it then refresh.","err"),
+      { enableHighAccuracy: true, timeout: 10000 });
+    };
+
+    // =========================
+    // ADMIN
+    // =========================
+    let a_token = null;
+
+    $("a_getOtp").onclick = async () => {
+      try {
+        const phone = $("a_phone").value.trim();
+        if (!phone) return set("a_msg","Enter admin phone first","err");
+        const r = await fetch(API + "/auth/otp/start", {
+          method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ phone })
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Failed to send OTP");
+        if (data.devCode) set("a_msg", `DEV OTP: ${data.devCode}`, "ok");
+        else set("a_msg","OTP sent. Check your SMS.","ok");
+      } catch (e) { set("a_msg","OTP error: " + e.message,"err"); }
+    };
+
+    $("a_login").onclick = async ()=>{
+      try {
+        const phone = $("a_phone").value.trim();
+        const code  = $("a_otp").value.trim();
+        if (!phone || !code) return set("a_msg","Enter phone and OTP","err");
+        const r = await fetch(API + "/auth/otp/verify", {
+          method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ phone, code })
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Login failed");
+        a_token = data.token;
+        set("a_msg","Logged in as admin","ok");
+        await loadAdmin();
+      } catch (e) { set("a_msg","Login error: " + e.message,"err"); }
+    };
+
+    // Map init
+    const defaultCenter = [24.7000, 83.0000];
+    const map = L.map('map', { zoomControl: true }).setView(defaultCenter, 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    const legend = L.control({ position: 'topright' });
+    legend.onAdd = function () {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML = `
+        <div><span class="dot" style="background:#1e90ff"></span>Created</div>
+        <div><span class="dot" style="background:#f5b44e"></span>Assigned</div>
+        <div><span class="dot" style="background:#f08b3e"></span>In Progress</div>
+        <div><span class="dot" style="background:#2eaf6e"></span>Resolved</div>
+      `;
+      return div;
+    };
+    legend.addTo(map);
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function statusColor(s) {
+      switch (s) {
+        case "Created": return "#1e90ff";
+        case "Assigned": return "#f5b44e";
+        case "InProgress": return "#f08b3e";
+        case "Resolved": return "#2eaf6e";
+        default: return "#555";
+      }
+    }
+
+    function popupGallery(att) {
+      if (!att || !att.length) return "";
+      const imgs = att.slice(0, 3).map(a => `<a href="${a.url}" target="_blank"><img src="${a.url}" class="thumb" style="width:56px;height:56px"/></a>`).join("");
+      return `<div style="margin-top:6px" class="thumbs">${imgs}</div>`;
+    }
+
+    function renderMarkers(items) {
+      markerLayer.clearLayers();
+      const bounds = [];
+      items.forEach(i => {
+        if (!i.coords || typeof i.coords.lat !== "number" || typeof i.coords.lng !== "number") return;
+        const latlng = [i.coords.lat, i.coords.lng];
+        const m = L.circleMarker(latlng, {
+          radius: 7, color: statusColor(i.status), fillColor: statusColor(i.status),
+          fillOpacity: 0.9, weight: 1
+        }).addTo(markerLayer);
+        m.bindPopup(`
+          <b>#${i.id}</b> – ${i.category}<br/>
+          <b>Status:</b> ${i.status}<br/>
+          <b>Created:</b> ${fmtDate(i.createdAt)}<br/>
+          <b>Lat/Lng:</b> ${i.coords.lat.toFixed(5)}, ${i.coords.lng.toFixed(5)}
+          ${popupGallery(i.attachments)}
+          <div style="margin-top:6px">
+            <button id="pp-assign-${i.id}">Assign</button>
+            <button id="pp-prog-${i.id}">In Progress</button>
+            <button id="pp-res-${i.id}">Resolve</button>
+          </div>
+        `);
+        m.on('popupopen', () => {
+          const setStatus = async (s) => { await updateStatus(i.id, s); loadAdmin(); };
+          const a = document.getElementById(`pp-assign-${i.id}`); if (a) a.onclick = ()=>setStatus("Assigned");
+          const p = document.getElementById(`pp-prog-${i.id}`);   if (p) p.onclick = ()=>setStatus("InProgress");
+          const r = document.getElementById(`pp-res-${i.id}`);    if (r) r.onclick = ()=>setStatus("Resolved");
+        });
+        bounds.push(latlng);
+      });
+      if (bounds.length) map.fitBounds(bounds, { padding: [30,30] });
+      setTimeout(()=> map.invalidateSize(), 50);
+    }
+
+    // ---------- Filters ----------
+    function getFilters() {
+      const cat = $("f_category").value;
+      const q   = $("f_q").value.trim();
+      const from = $("f_from").value;
+      const to   = $("f_to").value;
+      const st = Array.from(document.querySelectorAll(".f_status:checked")).map(x=>x.value);
+      return { category: cat, q, from, to, status: st };
+    }
+
+    function buildQuery(params) {
+      const qs = new URLSearchParams();
+      if (params.category && params.category !== "All") qs.set("category", params.category);
+      if (params.q) qs.set("q", params.q);
+      if (params.from) qs.set("from", params.from);
+      if (params.to) qs.set("to", params.to);
+      if (params.status && params.status.length) qs.set("status", params.status.join(","));
+      return qs.toString() ? ("?" + qs.toString()) : "";
+    }
+
+    $("f_apply").onclick = ()=> loadAdmin();
+    $("f_clear").onclick = ()=>{
+      $("f_category").value = "All";
+      $("f_q").value = "";
+      $("f_from").value = "";
+      $("f_to").value = "";
+      document.querySelectorAll(".f_status").forEach(cb=> cb.checked = true);
+      loadAdmin();
+    };
+    $("a_refresh").onclick = ()=> loadAdmin();
+
+    async function loadAdmin(){
+      if(!a_token){ set("a_msg","Login first."); return; }
+      try {
+        const qs = buildQuery(getFilters());
+        const r = await fetch(API + "/issues" + qs, { headers:{ Authorization:"Bearer "+a_token }});
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || r.statusText);
+        const items = data.items || [];
+        $("a_count").textContent = `Showing ${items.length} issue(s)`;
+        set("a_msg", `Loaded ${items.length} issues`, "ok");
+
+        // table
+        const tb = $("a_tbody"); tb.innerHTML = "";
+        items.forEach(i=>{
+          const tr = document.createElement("tr");
+          const photos = (i.attachments || []).slice(0,3).map(a=>`<a href="${a.url}" target="_blank"><img src="${a.url}" class="thumb"/></a>`).join("");
+          tr.innerHTML = `
+            <td>${i.id}</td>
+            <td>${i.category}</td>
+            <td>${i.status}</td>
+            <td>${fmtDate(i.createdAt)}</td>
+            <td>${i.coords?.lat?.toFixed ? i.coords.lat.toFixed(5) : "-"}</td>
+            <td>${i.coords?.lng?.toFixed ? i.coords.lng.toFixed(5) : "-"}</td>
+            <td class="thumbs">${photos || "-"}</td>
+            <td>
+              <button data-id="${i.id}" data-s="Assigned">Assign</button>
+              <button data-id="${i.id}" data-s="InProgress">In Progress</button>
+              <button data-id="${i.id}" data-s="Resolved">Resolve</button>
+            </td>`;
+          tb.appendChild(tr);
+        });
+
+        tb.querySelectorAll("button").forEach(btn=>{
+          btn.onclick = async ()=>{
+            const id = btn.getAttribute("data-id");
+            const s  = btn.getAttribute("data-s");
+            await updateStatus(id, s);
+            await loadAdmin();
+          };
+        });
+
+        // map
+        renderMarkers(items);
+      } catch (e) {
+        set("a_msg","Load error: " + e.message,"err");
+        console.error(e);
+      }
+    }
+
+    async function updateStatus(id, s){
+      const r2 = await fetch(API + "/issues/"+id+"/status", {
+        method:"POST",
+        headers:{ "Content-Type":"application/json", Authorization:"Bearer "+a_token },
+        body: JSON.stringify({ status: s })
+      });
+      const resp = await r2.json();
+      set("a_msg","Status -> " + resp.status, "ok");
+    }
+  </script>
+</body>
+</html>
