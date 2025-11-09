@@ -9,6 +9,14 @@ import twilio from "twilio";
 import multer from "multer";
 import fs from "fs";
 
+// --- IPFS / hashing deps ---
+import axios from "axios";
+import FormData from "form-data";
+import crypto from "crypto";
+
+// --- NEW: on-chain helper (same folder) ---
+import { submitIssueHash } from "./onchain.js";
+
 dotenv.config();
 
 /* ---------- Paths ---------- */
@@ -26,6 +34,7 @@ const prisma = new PrismaClient();
 /* ---------- Environment ---------- */
 const PORT = Number(process.env.PORT || 8080);
 const JWT_SECRET = process.env.JWT_SECRET || "change_me";
+const PINATA_JWT = process.env.PINATA_JWT || ""; // <— add this in your .env
 
 /* DEV OTP MODE:
    - If DEV_OTP_MODE=console, OTP is NOT sent via SMS.
@@ -44,8 +53,9 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use("/uploads", express.static(UPLOAD_DIR)); // serve uploaded files
 
 /* ---------- Multer (image uploads) ---------- */
+// For local-disk uploads (existing route)
 const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
-const storage = multer.diskStorage({
+const storageDisk = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => {
     const ext = file.mimetype === "image/png" ? ".png"
@@ -55,9 +65,19 @@ const storage = multer.diskStorage({
     cb(null, name);
   }
 });
-const upload = multer({
-  storage,
+const uploadDisk = multer({
+  storage: storageDisk,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (_req, file, cb) => {
+    if (allowed.has(file.mimetype)) return cb(null, true);
+    cb(new Error("Only JPG/PNG/WebP images allowed"));
+  }
+});
+
+// For IPFS uploads (buffer needed)
+const uploadMem = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (allowed.has(file.mimetype)) return cb(null, true);
     cb(new Error("Only JPG/PNG/WebP images allowed"));
@@ -101,6 +121,11 @@ function auth(req, res, next) {
   catch { return res.status(401).json({ error: "unauthorized" }); }
 }
 
+// Detect if a stored "filename" is actually an IPFS CID
+function looksLikeCid(s = "") {
+  return /^Qm[1-9A-Za-z]{44}$/.test(s) || /^bafy[1-9A-Za-z]+$/.test(s);
+}
+
 /* ---------- Health ---------- */
 app.get("/health", async (_req, res) => {
   try { await prisma.$queryRaw`SELECT 1`; res.json({ ok: true, db: "up", devOtpMode: DEV_OTP_MODE }); }
@@ -135,7 +160,7 @@ app.post("/auth/otp/start", async (req, res) => {
     const sent = await sendSms(e164, `Your Pakari OTP is ${code}. Valid for 5 minutes.`);
     if (!sent.ok && !sent.dev) return res.status(500).json({ error: "Failed to send OTP", detail: sent.error || null });
 
-    return res.json({ ok: true, message: sent.dev ? "OTP (dev mode) generated" : "OTP sent", devCode: DEV_OTP_MODE ? code : undefined });
+    return res.json({ ok: true, message: "OTP sent successfully" });
   } catch (e) { res.status(500).json({ error: e?.message || "failed" }); }
 });
 
@@ -170,9 +195,9 @@ app.post("/auth/otp/verify", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e?.message || "failed" }); }
 });
 
-/* ---------- Upload API (auth required) ---------- */
+/* ---------- Upload API (LOCAL DISK) ---------- */
 app.post("/upload", auth, (req, res, next) => {
-  upload.single("photo")(req, res, (err) => {
+  uploadDisk.single("photo")(req, res, (err) => {
     if (err) return res.status(400).json({ error: err.message || "upload failed" });
     next();
   });
@@ -180,47 +205,127 @@ app.post("/upload", auth, (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: "no file" });
     const { filename, mimetype, size } = req.file;
-    // return file info (client attaches to issue later)
     res.json({ ok: true, filename, mime: mimetype, size, url: `/uploads/${filename}` });
   } catch (e) {
     res.status(500).json({ error: e?.message || "upload failed" });
   }
 });
 
-/* ---------- Create Issue ---------- */
-app.post("/issues", auth, async (req, res) => {
-  const { category, description = "", coords, attachments = [] } = req.body || {};
-  if (!category || !coords || typeof coords.lat !== "number" || typeof coords.lng !== "number") {
-    return res.status(400).json({ error: "category and coords {lat,lng} required" });
-  }
-
-  const userPhone = req.user?.phone || null;
-  const user = userPhone
-    ? await prisma.user.upsert({ where: { phone: userPhone }, update: {}, create: { phone: userPhone, role: req.user?.role || "citizen" } })
-    : null;
-
-  const issue = await prisma.issue.create({
-    data: {
-      category,
-      description,
-      lat: coords.lat,
-      lng: coords.lng,
-      status: "Created",
-      createdById: user?.id
-    }
+/* ---------- Upload API (IPFS via Pinata) ---------- */
+app.post("/upload-ipfs", auth, (req, res, next) => {
+  if (!PINATA_JWT) return res.status(500).json({ error: "PINATA_JWT missing in .env" });
+  uploadMem.single("photo")(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || "upload failed" });
+    next();
   });
+}, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "no file" });
 
-  // persist attachments metadata (if any)
-  if (Array.isArray(attachments) && attachments.length) {
-    const rows = attachments
-      .filter(a => a && a.filename && typeof a.size === "number" && a.mime)
-      .map(a => ({ issueId: issue.id, filename: a.filename, mime: a.mime, size: a.size }));
-    if (rows.length) await prisma.attachment.createMany({ data: rows });
+    // 1) SHA-256 hash of raw bytes
+    const sha256 = crypto.createHash("sha256").update(req.file.buffer).digest("hex");
+
+    // 2) Send to Pinata
+    const form = new FormData();
+    form.append("file", req.file.buffer, {
+      filename: req.file.originalname || "photo.jpg",
+      contentType: req.file.mimetype
+    });
+
+    const pinRes = await axios.post(
+      "https://api.pinata.cloud/pinning/pinFileToIPFS",
+      form,
+      { headers: { Authorization: `Bearer ${PINATA_JWT}`, ...form.getHeaders() } }
+    );
+
+    const cid = pinRes?.data?.IpfsHash;
+    if (!cid) return res.status(500).json({ error: "Pinata did not return a CID" });
+
+    const gateway = `https://gateway.pinata.cloud/ipfs/${cid}`;
+
+    // Return to client; frontend will include this in /issues "attachments"
+    // We purposely DO NOT write DB here; DB is written on /issues
+    return res.json({
+      ok: true,
+      cid,
+      sha256,
+      gateway,
+      // for convenience, shape it like your /upload response
+      filename: cid,         // store CID as filename in DB
+      mime: req.file.mimetype,
+      size: req.file.size,
+      url: gateway
+    });
+  } catch (e) {
+    console.error("IPFS upload error:", e?.response?.data || e?.message);
+    res.status(500).json({ error: e?.message || "ipfs upload failed" });
   }
+});
 
-  await prisma.event.create({ data: { issueId: issue.id, status: "Created", byPhone: userPhone } });
+/* ---------- Create Issue (NOW WITH ON-CHAIN HASH) ---------- */
+app.post("/issues", auth, async (req, res) => {
+  try {
+    const { category, description = "", coords, attachments = [] } = req.body || {};
+    if (!category || !coords || typeof coords.lat !== "number" || typeof coords.lng !== "number") {
+      return res.status(400).json({ error: "category and coords {lat,lng} required" });
+    }
 
-  res.json({ id: issue.id, onchainTx: null });
+    const userPhone = req.user?.phone || null;
+    const user = userPhone
+      ? await prisma.user.upsert({
+          where: { phone: userPhone },
+          update: {},
+          create: { phone: userPhone, role: req.user?.role || "citizen" }
+        })
+      : null;
+
+    // DB: create issue
+    const issue = await prisma.issue.create({
+      data: {
+        category,
+        description,
+        lat: coords.lat,
+        lng: coords.lng,
+        status: "Created",
+        createdById: user?.id
+      }
+    });
+
+    // DB: attachments
+    if (Array.isArray(attachments) && attachments.length) {
+      const rows = attachments
+        .filter(a => a && a.filename && typeof a.size === "number" && a.mime)
+        .map(a => ({
+          issueId: issue.id,
+          filename: String(a.filename),
+          mime: a.mime,
+          size: a.size
+        }));
+      if (rows.length) await prisma.attachment.createMany({ data: rows });
+    }
+
+    await prisma.event.create({ data: { issueId: issue.id, status: "Created", byPhone: userPhone } });
+
+    // NEW: submit deterministic hash to Sepolia
+    const issueForHash = { category, description, coords, attachments };
+    let onchain;
+    try {
+      onchain = await submitIssueHash(issueForHash); // { hash, txHash, reportId, duplicate? }
+    } catch (chainErr) {
+      console.error("On-chain hash error:", chainErr);
+      onchain = { error: "onchain_failed", detail: chainErr?.message || String(chainErr) };
+    }
+
+    // Final response
+    return res.json({
+      id: issue.id,
+      onchain
+    });
+
+  } catch (e) {
+    console.error("[/issues] server error:", e);
+    res.status(500).json({ error: e?.message || "failed" });
+  }
 });
 
 /* ---------- List Issues (with filters) ---------- */
@@ -260,12 +365,11 @@ app.get("/issues", auth, async (req, res) => {
     status: i.status,
     createdAt: i.createdAt,
     coords: { lat: i.lat, lng: i.lng },
-    attachments: i.attachments.map(a => ({
-      id: a.id,
-      url: `/uploads/${a.filename}`,
-      mime: a.mime,
-      size: a.size
-    }))
+    attachments: i.attachments.map(a => {
+      const isCid = looksLikeCid(a.filename);
+      const url = isCid ? `https://gateway.pinata.cloud/ipfs/${a.filename}` : `/uploads/${a.filename}`;
+      return { id: a.id, url, mime: a.mime, size: a.size, filename: a.filename };
+    })
   }));
 
   res.json({ items: mapped, total: mapped.length });
@@ -284,7 +388,6 @@ app.post("/issues/:id/status", auth, async (req, res) => {
 
   res.json({ ok: true, status });
 });
-
 
 /* ---------- SPA fallback ---------- */
 app.get("*", (_req, res) => {

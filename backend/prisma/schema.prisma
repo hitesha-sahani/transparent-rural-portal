@@ -56,7 +56,11 @@ model Attachment {
   filename  String
   mime      String
   size      Int
-  createdAt DateTime @default(now())
+  // IPFS
+  cid        String   // e.g. bafy...
+  sha256Hex  String   // 64-char lowercase hex (no 0x)
+  gatewayUrl String   // https://w3s.link/ipfs/<cid> or https://ipfs.io/ipfs/<cid>
+  createdAt  DateTime @default(now())
 
   @@index([issueId])
 }
